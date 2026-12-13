@@ -17,6 +17,8 @@ kotlin {
 dependencies {
     implementation(libs.arrow.core)
     implementation(libs.bouncycastle)
+    implementation(libs.webauthn)
+    implementation(libs.jackson)
     implementation(ktorLibs.server.config.yaml)
     implementation(ktorLibs.server.core)
     implementation(ktorLibs.server.defaultHeaders)

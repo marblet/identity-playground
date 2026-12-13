@@ -4,10 +4,14 @@ bouncycastle = "1.87"
 kotest = "6.2.7"
 kotlin = "2.4.20"
 logback = "1.6.3"
+webauthn = "2.10.1"
+jackson = "2.23.1"
 
 [libraries]
 arrow-core = { module = "io.arrow-kt:arrow-core", version.ref = "arrow" }
 bouncycastle = { module = "org.bouncycastle:bcprov-jdk18on", version.ref = "bouncycastle" }
+webauthn = { module = "com.yubico:webauthn-server-core", version.ref = "webauthn" }
+jackson = { module = "com.fasterxml.jackson.core:jackson-databind", version.ref = "jackson" }
 kotest-assertions-core = { module = "io.kotest:kotest-assertions-core", version.ref = "kotest" }
 kotest-runner-junit5 = { module = "io.kotest:kotest-runner-junit5", version.ref = "kotest" }
 junit-platform-launcher = { module = "org.junit.platform:junit-platform-launcher" }

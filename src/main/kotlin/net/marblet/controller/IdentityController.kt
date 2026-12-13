@@ -9,51 +9,45 @@ import io.ktor.server.response.*
 import io.ktor.server.routing.*
 import net.marblet.domain.IdentityError
 import net.marblet.usecase.IdentityUseCases
-import net.marblet.usecase.SecretTokens
 import kotlinx.html.*
-import java.security.MessageDigest
 
-private const val SESSION_COOKIE = "__Host-identity_session"
-private const val CSRF_COOKIE = "__Host-identity_csrf"
-private const val COOKIE_LIFETIME = 604800
-private val tokenPattern = Regex("[A-Za-z0-9_-]{43}")
-
-class IdentityController(private val identities: IdentityUseCases, private val tokens: SecretTokens) {
+class IdentityController(private val identities: IdentityUseCases, private val security: BrowserSecurity) {
     fun Route.routes() {
         get("/signup") { renderForm(signup = true) }
         get("/signin") { renderForm(signup = false) }
 
         post("/signup") {
-            val form = checkedForm() ?: return@post
+            val form = security.checkedForm(call) ?: return@post
             identities.signup(form["id"].orEmpty(), form["password"].orEmpty()).fold(
                 { renderForm(true, it, form["id"].orEmpty()) },
                 { redirect("/signin") },
             )
         }
         post("/signin/password") {
-            val form = checkedForm() ?: return@post
+            val form = security.checkedForm(call) ?: return@post
             identities.signin(
                 form["id"].orEmpty(), form["password"].orEmpty(),
-                sessionCookie(),
+                security.sessionCookie(call),
             ).fold(
                 { renderForm(false, it, form["id"].orEmpty()) },
                 { issued ->
-                    setCookie(SESSION_COOKIE, issued.cookieValue, COOKIE_LIFETIME)
+                    security.setSessionCookie(call, issued.cookieValue)
                     redirect("/")
                 },
             )
         }
         get("/") {
-            identities.authenticate(sessionCookie()).fold(
+            identities.authenticate(security.sessionCookie(call)).fold(
                 { error ->
                     if (error == IdentityError.Unauthenticated) redirect("/signin")
                     else unavailable()
                 },
                 { user ->
-                    val csrf = csrfToken()
+                    val csrf = security.csrfToken(call)
                     call.respondHtml {
                         identityPage("アカウント") {
                             p { +"${user.loginId.value} としてログイン中" }
+                            a(href = "/passkeys") { +"登録済みパスキー" }
                             form(action = "/signout", method = FormMethod.post) {
                                 csrfField(csrf)
                                 button { +"ログアウト" }
@@ -68,47 +62,24 @@ class IdentityController(private val identities: IdentityUseCases, private val t
             )
         }
         post("/signout") {
-            checkedForm() ?: return@post
-            identities.signout(sessionCookie()).fold(
+            security.checkedForm(call) ?: return@post
+            identities.signout(security.sessionCookie(call)).fold(
                 { unavailable() },
-                { clearSessionCookie(); redirect("/signin") },
+                { security.clearSessionCookie(call); redirect("/signin") },
             )
         }
         post("/sessions/revoke") {
-            checkedForm() ?: return@post
-            identities.revokeAll(sessionCookie()).fold(
+            security.checkedForm(call) ?: return@post
+            identities.revokeAll(security.sessionCookie(call)).fold(
                 { error ->
                     if (error == IdentityError.Unauthenticated) {
-                        clearSessionCookie()
+                        security.clearSessionCookie(call)
                         redirect("/signin")
                     } else unavailable()
                 },
-                { clearSessionCookie(); redirect("/signin") },
+                { security.clearSessionCookie(call); redirect("/signin") },
             )
         }
-    }
-
-    private suspend fun RoutingContext.checkedForm(): Parameters? {
-        if (call.request.contentType().withoutParameters() != ContentType.Application.FormUrlEncoded) {
-            call.respond(HttpStatusCode.UnsupportedMediaType)
-            return null
-        }
-        val parsed = Either.catch { call.receiveParameters() }
-        val form = parsed.getOrNull()
-        if (form == null || form.names().any { form.getAll(it)?.size != 1 }) {
-            call.respondText("入力が不正です", status = HttpStatusCode.BadRequest)
-            return null
-        }
-        val cookie = call.request.cookies[CSRF_COOKIE]
-        val submitted = form["csrf"]
-        if (cookie == null || submitted == null || !tokenPattern.matches(cookie) ||
-            !tokenPattern.matches(submitted) ||
-            !MessageDigest.isEqual(cookie.toByteArray(), submitted.toByteArray())
-        ) {
-            call.respondText("画面を再読み込みしてやり直してください", status = HttpStatusCode.Forbidden)
-            return null
-        }
-        return form
     }
 
     private suspend fun RoutingContext.renderForm(
@@ -124,6 +95,7 @@ class IdentityController(private val identities: IdentityUseCases, private val t
             IdentityError.InvalidPassword -> "パスワードは8〜64文字で入力してください"
             IdentityError.DuplicateLoginId -> "このIDは登録済みです。別のIDを入力してください"
             IdentityError.InvalidCredentials, IdentityError.Unauthenticated -> "IDまたはパスワードが正しくありません"
+            IdentityError.InvalidPasskey, IdentityError.DuplicatePasskey -> "パスキーの処理に失敗しました"
             IdentityError.Unavailable -> "処理に失敗しました。時間をおいてやり直してください"
         }
         val status = when (error) {
@@ -133,7 +105,7 @@ class IdentityController(private val identities: IdentityUseCases, private val t
             IdentityError.Unavailable -> HttpStatusCode.ServiceUnavailable
             else -> HttpStatusCode.BadRequest
         }
-        val csrf = csrfToken()
+        val csrf = security.csrfToken(call)
         call.respondHtml(status) {
             identityPage(title) {
                 p { attributes["role"] = "alert"; +message }
@@ -159,6 +131,7 @@ class IdentityController(private val identities: IdentityUseCases, private val t
                     }
                     button { +title }
                 }
+                if (!signup) a(href = "/signin/passkeys") { +"パスキーでログイン" }
                 a(href = if (signup) "/signin" else "/signup") {
                     +(if (signup) "Signinへ" else "新規登録")
                 }
@@ -166,23 +139,6 @@ class IdentityController(private val identities: IdentityUseCases, private val t
         }
     }
 
-    private fun RoutingContext.sessionCookie(): String? =
-        call.request.cookies[SESSION_COOKIE]
-
-    private fun RoutingContext.csrfToken(): String {
-        val existing = call.request.cookies[CSRF_COOKIE]?.takeIf(tokenPattern::matches)
-        return existing ?: tokens.generate().also { setCookie(CSRF_COOKIE, it, COOKIE_LIFETIME) }
-    }
-
-    private fun RoutingContext.setCookie(name: String, value: String, maxAge: Int) {
-        call.response.cookies.append(Cookie(
-            name = name, value = value, encoding = CookieEncoding.RAW,
-            maxAge = maxAge, path = "/", secure = true, httpOnly = true,
-            extensions = mapOf("SameSite" to "Lax"),
-        ))
-    }
-
-    private fun RoutingContext.clearSessionCookie() = setCookie(SESSION_COOKIE, "", 0)
     private suspend fun RoutingContext.redirect(location: String) {
         call.response.headers.append(HttpHeaders.Location, location)
         call.respond(HttpStatusCode.SeeOther)

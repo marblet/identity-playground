@@ -1,0 +1,23 @@
+# Gradle / Kotlin
+.gradle/
+.kotlin/
+build/
+out/
+
+# IDE
+.idea/
+*.iml
+.vscode/
+
+# Local configuration / secrets
+.env
+.env.*
+!.env.example
+local.properties
+.aws/
+*.jks
+*.keystore
+
+# OS
+.DS_Store
+Thumbs.db

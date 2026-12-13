@@ -46,6 +46,7 @@ internal class FakeStore : IdentityStore {
     var users = emptyMap<UUID, User>()
     var passwords = emptyMap<UUID, PasswordRecord>()
     var sessions = emptyMap<UUID, DeviceSession>()
+    var passkeys = emptyMap<String, Passkey>()
     var failCommit = false
     var failRead = false
 
@@ -55,11 +56,20 @@ internal class FakeStore : IdentityStore {
         var nextUsers = users
         var nextPasswords = passwords
         var nextSessions = sessions
+        var nextPasskeys = passkeys
         val tx = object : IdentityTransaction {
             override fun findUser(loginId: LoginId) = nextUsers.values.find { it.loginId == loginId }
             override fun findUser(id: UUID) = nextUsers[id]
             override fun findPassword(userId: UUID) = nextPasswords[userId]
             override fun findSession(id: UUID) = nextSessions[id]
+            override fun findPasskey(credentialId: String) = nextPasskeys[credentialId]
+            override fun listPasskeys(userId: UUID) = nextPasskeys.values.filter { it.userId == userId }
+            override fun insertPasskey(passkey: Passkey): Either<IdentityError, Unit> {
+                if (findPasskey(passkey.credentialId) != null) return IdentityError.DuplicatePasskey.left()
+                savePasskey(passkey)
+                return Unit.right()
+            }
+            override fun savePasskey(passkey: Passkey) { nextPasskeys = nextPasskeys + (passkey.credentialId to passkey) }
             override fun insertUser(user: User, password: PasswordRecord): Either<IdentityError, Unit> {
                 if (findUser(user.loginId) != null) return IdentityError.DuplicateLoginId.left()
                 nextUsers = nextUsers + (user.id to user)
@@ -76,6 +86,7 @@ internal class FakeStore : IdentityStore {
             users = nextUsers
             passwords = nextPasswords
             sessions = nextSessions
+            passkeys = nextPasskeys
         }
         return result
     }

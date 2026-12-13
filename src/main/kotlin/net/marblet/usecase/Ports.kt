@@ -9,6 +9,10 @@ interface IdentityTransaction {
     fun findUser(id: UUID): User?
     fun findPassword(userId: UUID): PasswordRecord?
     fun findSession(id: UUID): DeviceSession?
+    fun findPasskey(credentialId: String): Passkey?
+    fun listPasskeys(userId: UUID): List<Passkey>
+    fun insertPasskey(passkey: Passkey): Either<IdentityError, Unit>
+    fun savePasskey(passkey: Passkey)
     fun insertUser(user: User, password: PasswordRecord): Either<IdentityError, Unit>
     fun saveUser(user: User)
     fun savePassword(password: PasswordRecord)

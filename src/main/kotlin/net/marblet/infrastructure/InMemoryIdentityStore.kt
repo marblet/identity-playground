@@ -13,6 +13,7 @@ class InMemoryIdentityStore : IdentityStore {
         val users: Map<UUID, User> = emptyMap(),
         val passwords: Map<UUID, PasswordRecord> = emptyMap(),
         val sessions: Map<UUID, DeviceSession> = emptyMap(),
+        val passkeys: Map<String, Passkey> = emptyMap(),
     )
     private var state = State()
 
@@ -32,6 +33,17 @@ class InMemoryIdentityStore : IdentityStore {
         override fun findUser(id: UUID) = state.users[id]
         override fun findPassword(userId: UUID) = state.passwords[userId]
         override fun findSession(id: UUID) = state.sessions[id]
+
+        override fun findPasskey(credentialId: String) = state.passkeys[credentialId]
+        override fun listPasskeys(userId: UUID) = state.passkeys.values.filter { it.userId == userId }
+        override fun insertPasskey(passkey: Passkey): Either<IdentityError, Unit> {
+            if (findPasskey(passkey.credentialId) != null) return IdentityError.DuplicatePasskey.left()
+            savePasskey(passkey)
+            return Unit.right()
+        }
+        override fun savePasskey(passkey: Passkey) {
+            state = state.copy(passkeys = state.passkeys + (passkey.credentialId to passkey))
+        }
 
         override fun insertUser(user: User, password: PasswordRecord): Either<IdentityError, Unit> {
             if (findUser(user.loginId) != null) return IdentityError.DuplicateLoginId.left()
